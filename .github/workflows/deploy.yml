@@ -10,6 +10,10 @@ permissions:
   contents: read
   packages: write
 
+env:
+  # Render Web Service created for Task 2 (pizzawsb-app)
+  RENDER_SERVICE_ID: srv-dcdvkfnf3r2c73envngg
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -42,6 +46,20 @@ jobs:
             ghcr.io/${{ steps.string_var.outputs.lowercase }}:latest
             ghcr.io/${{ steps.string_var.outputs.lowercase }}:${{ github.sha }}
 
-      - name: Trigger Render Deploy Hook
+      # Continuous Deployment: tell Render to pull the new image and redeploy.
+      # Uses the Deploy Hook if the RENDER_DEPLOY_HOOK_URL secret exists,
+      # otherwise the Render REST API with the RENDER_API_KEY secret.
+      - name: Trigger Render deployment
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          API_KEY: ${{ secrets.RENDER_API_KEY }}
         run: |
-          curl --fail -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+          if [ -n "$HOOK" ]; then
+            echo "Triggering Render Deploy Hook..."
+            curl --fail -sS -X POST "$HOOK"
+          else
+            echo "Triggering Render deploy via API for service $RENDER_SERVICE_ID..."
+            curl --fail -sS -X POST "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys" \
+              -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+              -d '{"clearCache":"do_not_clear"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Render deploy", d.get("id"), "status:", d.get("status"))'
+          fi

@@ -1,0 +1,83 @@
+name: Terraform IaC lifecycle on Render (Task 3 - Part 1)
+
+# Runs the full Infrastructure-as-Code lifecycle from the terraform/ folder:
+#   init -> validate -> plan -> apply -> (app check) -> in-place update -> destroy
+# Secrets: RENDER_API_KEY (repository secret). Nothing secret is committed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pause_minutes:
+        description: "Minutes to keep the infrastructure running before destroy (for screenshots)"
+        default: "6"
+        required: true
+      run_destroy:
+        description: "Run terraform destroy at the end"
+        type: boolean
+        default: true
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_render_api_key: ${{ secrets.RENDER_API_KEY }}
+  TF_VAR_render_owner_id: tea-dcdv4dd6e07s73afqoeg
+  TF_VAR_image_url: ghcr.io/ilkererdogan8/pizzawsb
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: terraform init
+        id: init
+        run: terraform init -input=false
+
+      - name: terraform validate
+        run: terraform validate
+
+      - name: terraform plan
+        run: terraform plan -input=false -out=tfplan
+
+      - name: terraform apply
+        run: terraform apply -input=false -auto-approve tfplan
+
+      - name: terraform output / state list
+        run: |
+          terraform state list
+          terraform output
+
+      - name: Check the deployed application
+        run: |
+          URL=$(terraform output -raw service_url)
+          echo "Application URL: $URL"
+          for i in $(seq 1 60); do
+            if curl -fsS "$URL/health"; then echo; echo "Application is live."; exit 0; fi
+            echo "waiting for the app ($i)..."; sleep 10
+          done
+          echo "App did not answer in time"; exit 1
+
+      - name: terraform plan (in-place update - rename DB instance)
+        run: terraform plan -input=false -var="db_instance_name=wsbpizza-pgdb3"
+
+      - name: terraform apply (in-place update)
+        run: terraform apply -input=false -auto-approve -var="db_instance_name=wsbpizza-pgdb3"
+
+      - name: Keep infrastructure running for screenshots
+        run: |
+          echo "Sleeping ${{ inputs.pause_minutes }} minutes - check the Render dashboard and the app now."
+          terraform output service_url
+          sleep $(( ${{ inputs.pause_minutes }} * 60 ))
+
+      - name: terraform destroy
+        if: always() && steps.init.outcome == 'success' && inputs.run_destroy
+        run: terraform destroy -input=false -auto-approve -var="db_instance_name=wsbpizza-pgdb3"

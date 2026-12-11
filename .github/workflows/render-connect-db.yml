@@ -1,0 +1,40 @@
+name: Connect Render Web Service to Render PostgreSQL
+
+# One-off helper (run manually): reads the Internal Database URL of the managed
+# PostgreSQL instance through the Render API and stores it as the DATABASE_URL
+# environment variable of the Web Service, then redeploys the service.
+# The connection string never appears in the logs (it is masked).
+
+on:
+  workflow_dispatch: {}
+
+env:
+  RENDER_SERVICE_ID: srv-dcdvkfnf3r2c73envngg   # pizzawsb-app
+  RENDER_POSTGRES_ID: dpg-dcdv66q9lscs7388qjkg-a # wsbpizza-pgdb
+
+jobs:
+  connect-db:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set DATABASE_URL from the Render PostgreSQL connection info
+        env:
+          API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          set -euo pipefail
+          INFO=$(curl --fail -sS "https://api.render.com/v1/postgres/$RENDER_POSTGRES_ID/connection-info" \
+                   -H "Authorization: Bearer $API_KEY")
+          URL=$(echo "$INFO" | python3 -c 'import json,sys; print(json.load(sys.stdin)["internalConnectionString"])')
+          echo "::add-mask::$URL"
+          BODY=$(python3 -c 'import json,sys; print(json.dumps({"value": sys.argv[1]}))' "$URL")
+          curl --fail -sS -o /dev/null -X PUT \
+            "https://api.render.com/v1/services/$RENDER_SERVICE_ID/env-vars/DATABASE_URL" \
+            -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" -d "$BODY"
+          echo "DATABASE_URL set on service $RENDER_SERVICE_ID (value masked)."
+
+      - name: Redeploy the Web Service
+        env:
+          API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          curl --fail -sS -X POST "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys" \
+            -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+            -d '{"clearCache":"do_not_clear"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Render deploy", d.get("id"), "status:", d.get("status"))'
