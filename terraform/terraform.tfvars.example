@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars and fill in your own values.
+# terraform.tfvars is listed in .gitignore - never commit it.
+render_api_key  = "rnd_XXXXXXXXXXXXXXXXXXXXXXXX"
+render_owner_id = "tea-XXXXXXXXXXXXXXXXXXXX"
+image_url       = "ghcr.io/<github-username>/pizzawsb"
