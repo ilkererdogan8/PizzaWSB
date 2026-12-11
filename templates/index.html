@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WSB Pizzeria</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; }
+        .hero { background: linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.6)), url('https://images.unsplash.com/photo-1513104890138-7c749659a591?q=80&w=1000'); background-size: cover; color: white; padding: 50px 0; }
+        .pizza-card { transition: transform 0.2s; }
+        .pizza-card:hover { transform: translateY(-4px); }
+        .meta { font-family: monospace; font-size: .85rem; }
+    </style>
+</head>
+<body>
+
+<div class="hero text-center mb-4">
+    <h1 class="display-5 fw-bold">🍕 WSB Pizzeria</h1>
+    <p class="lead mb-1">3-tier cloud application: Flask + PostgreSQL in containers</p>
+    <span class="badge bg-light text-dark meta">version {{ version }} · served by {{ hostname }}</span>
+</div>
+
+<div class="container mb-5">
+    <div class="row">
+        <!-- Menu -->
+        <div class="col-lg-8">
+            <div class="card mb-4 shadow-sm">
+                <div class="card-body">
+                    <div class="input-group">
+                        <span class="input-group-text">🔍</span>
+                        <input type="text" id="search-input" class="form-control" placeholder="Search pizza..." onkeyup="filterPizzas()">
+                    </div>
+                </div>
+            </div>
+
+            <div class="row" id="pizza-list">
+                {% for pizza in pizzas %}
+                <div class="col-md-6 mb-4 pizza-item" data-name="{{ pizza.name.lower() }}">
+                    <div class="card h-100 shadow-sm pizza-card">
+                        <div class="card-body d-flex flex-column">
+                            <h5 class="card-title">{{ pizza.name }}</h5>
+                            <p class="card-text text-muted flex-grow-1">{{ pizza.description }}</p>
+                            <div class="d-flex justify-content-between align-items-center mt-3">
+                                <span class="fw-bold fs-5 text-success">{{ '%.2f' % pizza.price }} PLN</span>
+                                <button class="btn btn-primary" onclick="addToCart({{ pizza.id }}, {{ pizza.name|tojson }}, {{ pizza.price }})">Add to cart</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="text-muted">The menu is empty - add a pizza in the admin panel.</p>
+                {% endfor %}
+            </div>
+
+            <!-- Admin panel: CRUD over the REST API -->
+            <div class="card shadow-sm mt-2">
+                <div class="card-header bg-dark text-white fw-bold">⚙️ Menu administration (REST API CRUD)</div>
+                <div class="card-body">
+                    <form id="pizza-form" class="row g-2" onsubmit="savePizza(event)">
+                        <input type="hidden" id="pizza-id">
+                        <div class="col-md-3"><input id="pizza-name" class="form-control" placeholder="Name" required></div>
+                        <div class="col-md-5"><input id="pizza-desc" class="form-control" placeholder="Description" required></div>
+                        <div class="col-md-2"><input id="pizza-price" type="number" step="0.5" min="0.5" class="form-control" placeholder="Price" required></div>
+                        <div class="col-md-2 d-grid"><button id="save-btn" class="btn btn-success">Add</button></div>
+                    </form>
+                    <div id="admin-msg" class="small mt-2"></div>
+                    <table class="table table-sm mt-3 align-middle">
+                        <thead><tr><th>ID</th><th>Name</th><th>Price</th><th class="text-end">Actions</th></tr></thead>
+                        <tbody id="admin-table"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toppings, cart, orders -->
+        <div class="col-lg-4">
+            <div class="card mb-4 shadow-sm">
+                <div class="card-header bg-warning fw-bold">Select extra toppings</div>
+                <div class="card-body">
+                    {% for topping in toppings %}
+                    <div class="form-check mb-2">
+                        <input class="form-check-input topping-checkbox" type="checkbox" id="topping-{{ topping.id }}"
+                               value="{{ topping.price }}" data-id="{{ topping.id }}" data-name="{{ topping.name }}" onchange="recalculateCart()">
+                        <label class="form-check-label d-flex justify-content-between" for="topping-{{ topping.id }}">
+                            <span>{{ topping.name }}</span><span class="text-muted">+{{ '%.2f' % topping.price }} PLN</span>
+                        </label>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-primary mb-4">
+                <div class="card-header bg-primary text-white fw-bold">🛒 Your cart</div>
+                <div class="card-body">
+                    <ul id="cart-items" class="list-group list-group-flush mb-3">
+                        <li class="list-group-item text-muted text-center">Cart is empty</li>
+                    </ul>
+                    <div class="d-flex justify-content-between fs-5 fw-bold mb-3">
+                        <span>Total:</span><span id="total-price">0.00 PLN</span>
+                    </div>
+                    <button id="checkout-btn" class="btn btn-success w-100 btn-lg" onclick="placeOrder()" disabled>Place order</button>
+                    <div id="order-message" class="alert alert-success mt-3 d-none" role="alert"></div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm">
+                <div class="card-header fw-bold">📦 Recent orders (from PostgreSQL)</div>
+                <ul id="orders" class="list-group list-group-flush small"></ul>
+            </div>
+        </div>
+    </div>
+    <p class="text-center text-muted meta mt-4">
+        <a href="/health">/health</a> · <a href="/api/pizzas">/api/pizzas</a> · <a href="/api/orders">/api/orders</a>
+    </p>
+</div>
+
+<script>
+    let selectedPizza = null;
+
+    function filterPizzas() {
+        const q = document.getElementById('search-input').value.toLowerCase();
+        document.querySelectorAll('.pizza-item').forEach(el => {
+            el.style.display = el.dataset.name.includes(q) ? '' : 'none';
+        });
+    }
+
+    function addToCart(id, name, price) {
+        selectedPizza = { id, name, price };
+        recalculateCart();
+    }
+
+    function li(cls, left, right) {
+        const el = document.createElement('li');
+        el.className = 'list-group-item d-flex justify-content-between ' + cls;
+        const a = document.createElement('span'); a.textContent = left;
+        const b = document.createElement('span'); b.textContent = right;
+        el.append(a, b);
+        return el;
+    }
+
+    function recalculateCart() {
+        if (!selectedPizza) return;
+        const cart = document.getElementById('cart-items');
+        cart.innerHTML = '';
+        cart.appendChild(li('fw-bold', selectedPizza.name, selectedPizza.price.toFixed(2) + ' PLN'));
+        let total = selectedPizza.price;
+        document.querySelectorAll('.topping-checkbox:checked').forEach(cb => {
+            const p = parseFloat(cb.value);
+            total += p;
+            cart.appendChild(li('text-muted ps-4', '+ ' + cb.dataset.name, p.toFixed(2) + ' PLN'));
+        });
+        document.getElementById('total-price').innerText = total.toFixed(2) + ' PLN';
+        document.getElementById('checkout-btn').disabled = false;
+    }
+
+    async function placeOrder() {
+        const toppingIds = [...document.querySelectorAll('.topping-checkbox:checked')].map(cb => parseInt(cb.dataset.id));
+        const res = await fetch('/api/orders', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pizza_id: selectedPizza.id, topping_ids: toppingIds })
+        });
+        const data = await res.json();
+        const msg = document.getElementById('order-message');
+        msg.classList.remove('d-none');
+        msg.className = 'alert mt-3 ' + (res.ok ? 'alert-success' : 'alert-danger');
+        msg.textContent = res.ok ? `Order #${data.order.id} placed - total ${data.order.total.toFixed(2)} PLN` : data.message;
+        document.getElementById('checkout-btn').disabled = true;
+        loadOrders();
+    }
+
+    async function loadOrders() {
+        const list = document.getElementById('orders');
+        const orders = await (await fetch('/api/orders')).json();
+        list.innerHTML = '';
+        if (!orders.length) { list.appendChild(li('text-muted', 'No orders yet', '')); return; }
+        orders.slice(0, 5).forEach(o => list.appendChild(
+            li('', `#${o.id} ${o.pizza_name}${o.toppings ? ' + ' + o.toppings : ''}`, o.total.toFixed(2) + ' PLN')));
+    }
+
+    // ---- Admin CRUD ----
+    async function loadAdmin() {
+        const pizzas = await (await fetch('/api/pizzas')).json();
+        const tbody = document.getElementById('admin-table');
+        tbody.innerHTML = '';
+        pizzas.forEach(p => {
+            const tr = document.createElement('tr');
+            [p.id, p.name, p.price.toFixed(2) + ' PLN'].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+            const td = document.createElement('td'); td.className = 'text-end';
+            const e = document.createElement('button'); e.className = 'btn btn-sm btn-outline-primary me-1'; e.textContent = 'Edit';
+            e.onclick = () => editPizza(p);
+            const d = document.createElement('button'); d.className = 'btn btn-sm btn-outline-danger'; d.textContent = 'Delete';
+            d.onclick = () => deletePizza(p.id);
+            td.append(e, d); tr.appendChild(td); tbody.appendChild(tr);
+        });
+    }
+
+    function editPizza(p) {
+        document.getElementById('pizza-id').value = p.id;
+        document.getElementById('pizza-name').value = p.name;
+        document.getElementById('pizza-desc').value = p.description;
+        document.getElementById('pizza-price').value = p.price;
+        document.getElementById('save-btn').textContent = 'Update';
+    }
+
+    async function savePizza(ev) {
+        ev.preventDefault();
+        const id = document.getElementById('pizza-id').value;
+        const body = {
+            name: document.getElementById('pizza-name').value,
+            description: document.getElementById('pizza-desc').value,
+            price: parseFloat(document.getElementById('pizza-price').value)
+        };
+        const res = await fetch(id ? `/api/pizzas/${id}` : '/api/pizzas', {
+            method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        const msg = document.getElementById('admin-msg');
+        msg.textContent = res.ok ? (id ? 'Pizza updated.' : 'Pizza created.') + ' Reloading menu...' : 'Error: ' + JSON.stringify(await res.json());
+        msg.className = 'small mt-2 ' + (res.ok ? 'text-success' : 'text-danger');
+        if (res.ok) setTimeout(() => location.reload(), 600);
+    }
+
+    async function deletePizza(id) {
+        if (!confirm('Delete pizza #' + id + '?')) return;
+        const res = await fetch(`/api/pizzas/${id}`, { method: 'DELETE' });
+        if (res.ok) location.reload();
+    }
+
+    loadAdmin();
+    loadOrders();
+</script>
+</body>
+</html>
