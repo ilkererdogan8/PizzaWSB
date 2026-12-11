@@ -1,0 +1,66 @@
+# Presentation + application tier - PizzaWSB Flask container from GHCR
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pizzawsb-app
+  labels:
+    app: pizzawsb-app
+    app.kubernetes.io/part-of: pizzawsb
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pizzawsb-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # start one new pod at a time
+      maxUnavailable: 0    # never remove an old pod before a new one is Ready -> zero downtime
+  template:
+    metadata:
+      labels:
+        app: pizzawsb-app
+    spec:
+      containers:
+        - name: pizzawsb-app
+          image: ghcr.io/ilkererdogan8/pizzawsb:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+          env:
+            - name: PORT
+              value: "5000"
+            - name: APP_VERSION
+              value: "1.0"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: pizzawsb-db-secret, key: DATABASE_URL }
+          # Kubernetes uses /health to decide if the pod may receive traffic (readiness)
+          # and whether it must be restarted (liveness) - self-healing.
+          readinessProbe:
+            httpGet: { path: /health, port: 5000 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 5000 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pizzawsb-app
+  labels:
+    app.kubernetes.io/part-of: pizzawsb
+spec:
+  type: LoadBalancer        # Docker Desktop: http://localhost ; Killercoda: use the nodePort 30500
+  selector:
+    app: pizzawsb-app
+  ports:
+    - port: 80
+      targetPort: 5000
+      nodePort: 30500
