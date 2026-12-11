@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.db
+.env
+log.html
+output.xml
+tests/
+.DS_Store
+*.zip
+
+# Terraform - never commit state or secrets
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars

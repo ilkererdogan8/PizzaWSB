@@ -1,0 +1,30 @@
+# Virtual environment (do not send to the image)
+.venv/
+venv/
+ENV/
+
+# Python byte-code and cache
+__pycache__/
+*.py[cod]
+*.db
+
+# Git and version control
+.git/
+.gitignore
+.github/
+
+# IDE settings
+.vscode/
+.idea/
+
+# Environment files and sensitive credentials
+.env
+*.env
+
+# Infrastructure / docs (not needed inside the app image)
+terraform/
+k8s/
+report/
+screenshots/
+*.zip
+*.md

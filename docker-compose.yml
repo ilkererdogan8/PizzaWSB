@@ -1,0 +1,34 @@
+# One-command setup of the whole 3-tier stack:  docker compose up --build
+services:
+  db:
+    image: postgres:16
+    container_name: postgres-pizzeria
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: mysecretpassword
+      POSTGRES_DB: pizzeriadb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pizzeriadb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    image: pizzawsb-app:v1
+    container_name: pizzawsb-app
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:mysecretpassword@db:5432/pizzeriadb
+      APP_VERSION: "1.0"
+    ports:
+      - "5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
