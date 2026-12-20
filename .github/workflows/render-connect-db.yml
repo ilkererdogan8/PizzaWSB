@@ -10,7 +10,7 @@ on:
 
 env:
   RENDER_SERVICE_ID: srv-dcdvkfnf3r2c73envngg   # pizzawsb-app
-  RENDER_POSTGRES_ID: dpg-dcdv66q9lscs7388qjkg-a # wsbpizza-pgdb
+  RENDER_POSTGRES_ID: dpg-dcjs9lifngtc73eto1v0-a # wsbpizza-pgdb
 
 jobs:
   connect-db:
