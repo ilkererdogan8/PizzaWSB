@@ -34,7 +34,7 @@ terraform plan
 terraform apply
 terraform output service_url
 # in-place update (e.g. db_instance_name = "wsbpizza-pgdb3" in terraform.tfvars)
-terraform plan      # Plan: 0 to add, 1 to change, 0 to destroy
+terraform plan      # in-place update: nothing to add or destroy
 terraform apply
 terraform destroy
 ```
